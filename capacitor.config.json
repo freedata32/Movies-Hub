@@ -1,6 +1,6 @@
 {
   "appId": "com.moviehub.app",
   "appName": "MovieHub",
-  "webDir": "public",
+  "webDir": "www",
   "server": { "androidScheme": "https" }
 }
