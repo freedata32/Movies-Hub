@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MovieHub</title>
+<style>
+:root{--bg:#0f1519;--panel:#172027;--line:#25323b;--text:#eef2f4;--muted:#8fa0aa;--accent:#f0a93b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Trebuchet MS",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h1{margin:0;font-size:22px;letter-spacing:.5px;color:var(--accent);flex:1}
+input,select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 12px;font:inherit}
+input{flex:1;min-width:140px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 14px;scrollbar-width:none}
+.chip{white-space:nowrap;border:1px solid var(--line);background:none;color:var(--muted);padding:6px 14px;border-radius:99px;cursor:pointer;font:inherit}
+.chip.on{background:var(--accent);color:#1a1200;border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px;padding:6px 14px 40px}
+.card{cursor:pointer;background:var(--panel);border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:#0b1013}
+.card div{padding:8px 10px;font-size:14px}
+.card small{color:var(--muted);display:block}
+.muted{color:var(--muted)}
+#modal{position:fixed;inset:0;background:rgba(5,8,10,.92);display:none;overflow:auto;z-index:10;padding:env(safe-area-inset-top) 0 40px}
+#modal.open{display:block}
+.sheet{max-width:860px;margin:0 auto;padding:14px}
+.close{float:right;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit}
+.player{aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;margin:12px 0}
+.player video,.player iframe{width:100%;height:100%;border:0}
+.btn{display:inline-block;background:var(--accent);color:#1a1200;padding:9px 16px;border-radius:8px;text-decoration:none;font-weight:700;margin:4px 6px 4px 0;border:0;cursor:pointer;font:inherit;font-weight:700}
+.btn.alt{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+.eps{display:grid;gap:8px;margin-top:10px}
+.ep{display:flex;justify-content:space-between;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;gap:8px}
+.ep.on{border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header class="row">
+  <h1>MovieHub</h1>
+  <input id="q" type="search" placeholder="Movie ya series talash karein">
+  <select id="type"><option value="">Sab</option><option value="movie">Movies</option><option value="series">Web Series</option></select>
+</header>
+<div class="chips" id="chips"></div>
+<main class="grid" id="grid"></main>
+<p class="muted" id="empty" style="display:none;text-align:center">Kuch nahi mila.</p>
+
+<div id="modal"><div class="sheet" id="sheet"></div></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+let titles=[], cats=[], cat="";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+// Live data: admin panel se jo bhi change ho, yahan (website aur APK) foran dikhega
+db.collection("titles").orderBy("createdAt","desc").onSnapshot(s=>{
+  titles=s.docs.map(d=>({id:d.id,...d.data()})); render();
+});
+db.collection("categories").orderBy("name").onSnapshot(s=>{
+  cats=s.docs.map(d=>d.data().name); chips();
+});
+
+function chips(){
+  $("chips").innerHTML=['<button class="chip '+(cat===""?"on":"")+'" data-c="">Sab</button>']
+    .concat(cats.map(c=>`<button class="chip ${cat===c?"on":""}" data-c="${esc(c)}">${esc(c)}</button>`)).join("");
+  document.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{cat=b.dataset.c;chips();render()});
+}
+function render(){
+  const q=$("q").value.toLowerCase(), t=$("type").value;
+  const list=titles.filter(x=>(!t||x.type===t)&&(!cat||x.category===cat)&&(!q||(x.title||"").toLowerCase().includes(q)));
+  $("grid").innerHTML=list.map(x=>`<div class="card" data-id="${x.id}">
+    <img loading="lazy" src="${esc(x.poster)}" alt=""><div>${esc(x.title)}<small>${x.type==="series"?"Web Series":"Movie"} ${x.year?"• "+esc(x.year):""}</small></div></div>`).join("");
+  $("empty").style.display=list.length?"none":"block";
+  document.querySelectorAll(".card").forEach(c=>c.onclick=()=>openTitle(c.dataset.id));
+}
+$("q").oninput=render; $("type").onchange=render;
+
+function openTitle(id){
+  const x=titles.find(t=>t.id===id); if(!x) return;
+  const eps=x.episodes||[];
+  $("sheet").innerHTML=`<button class="close" onclick="closeM()">Band karein</button>
+    <h2>${esc(x.title)}</h2><p class="muted">${esc(x.category)} ${x.year?"• "+esc(x.year):""}</p>
+    <div class="player" id="player"></div><div id="dl"></div>
+    <p>${esc(x.description)}</p>
+    ${x.type==="series"?'<h3>Episodes</h3><div class="eps" id="eps"></div>':""}`;
+  $("modal").classList.add("open");
+  if(x.type==="series"){
+    $("eps").innerHTML=eps.map((e,i)=>`<div class="ep" data-i="${i}"><span>${esc(e.name||"Episode "+(i+1))}</span>
+      <span><button class="btn alt" data-play="${i}">Dekhein</button>${e.downloadUrl?`<a class="btn" href="${esc(e.downloadUrl)}" target="_blank" rel="noopener" download>Download</a>`:""}</span></div>`).join("")||'<p class="muted">Abhi koi episode nahi.</p>';
+    document.querySelectorAll("[data-play]").forEach(b=>b.onclick=()=>play(eps[b.dataset.play],b.dataset.play));
+    if(eps[0]) play(eps[0],0);
+  } else play(x,null);
+}
+function play(item,i){
+  $("player").innerHTML=playerHTML(item.videoUrl);
+  $("dl").innerHTML=item.downloadUrl?`<a class="btn" href="${esc(item.downloadUrl)}" target="_blank" rel="noopener" download>Download</a>`:"";
+  document.querySelectorAll(".ep").forEach(e=>e.classList.toggle("on",e.dataset.i==i));
+}
+function closeM(){ $("modal").classList.remove("open"); $("sheet").innerHTML=""; }
+</script>
+</body>
+</html>
